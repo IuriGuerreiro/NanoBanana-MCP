@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 from playwright.async_api import Page, TimeoutError as PwTimeout
 
+import config
 from config import (
     GEMINI_URL,
     IMAGE_GEN_TIMEOUT,
@@ -46,6 +47,88 @@ async def _find_all(page: Page, selector_list: list[str]):
     return []
 
 
+async def _click_by_text(page: Page, text: str, timeout: int = 5_000) -> bool:
+    """Click the first visible element whose text content matches *text*."""
+    try:
+        locator = page.get_by_text(text, exact=True)
+        await locator.first.click(timeout=timeout)
+        return True
+    except Exception:
+        pass
+    # Fallback: partial match
+    try:
+        locator = page.get_by_text(text)
+        await locator.first.click(timeout=timeout)
+        return True
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Model & Tool selection
+# ---------------------------------------------------------------------------
+
+async def _select_model(page: Page, model: str, debug: bool = False) -> None:
+    """Select the desired Gemini model (Fast, Thinking, Pro) from the dropdown."""
+    print(f"[scraper] Selecting model: {model}")
+
+    # Click the model dropdown button — it shows the current model name
+    dropdown = await _find_element(page, SELECTORS["model_dropdown_button"], timeout=5_000)
+    if dropdown:
+        await dropdown.click()
+        await asyncio.sleep(0.5)
+    else:
+        # Try clicking by known model names as button text
+        for name in ("Fast", "Thinking", "Pro"):
+            try:
+                btn = page.locator(f"button:has-text('{name}')").first
+                if await btn.is_visible(timeout=1_000):
+                    await btn.click()
+                    await asyncio.sleep(0.5)
+                    break
+            except Exception:
+                continue
+        else:
+            print(f"[scraper] Could not find model dropdown — skipping model selection.")
+            return
+
+    # Now click the desired model option in the opened dropdown/menu
+    clicked = await _click_by_text(page, model, timeout=3_000)
+    if clicked:
+        print(f"[scraper] Model '{model}' selected.")
+    else:
+        print(f"[scraper] Could not find model option '{model}' — it may already be selected.")
+
+    await asyncio.sleep(0.5)
+
+
+async def _select_tool(page: Page, tool: str, debug: bool = False) -> None:
+    """Open the Tools menu and click the desired tool (e.g. 'Create image')."""
+    print(f"[scraper] Selecting tool: {tool}")
+
+    # Click the "Tools" button
+    tools_btn = await _find_element(page, SELECTORS["tools_button"], timeout=5_000)
+    if tools_btn:
+        await tools_btn.click()
+        await asyncio.sleep(0.5)
+    else:
+        # Fallback: click by text
+        clicked = await _click_by_text(page, "Tools", timeout=3_000)
+        if not clicked:
+            print(f"[scraper] Could not find Tools button — skipping tool selection.")
+            return
+        await asyncio.sleep(0.5)
+
+    # Click the specific tool (e.g. "Create image")
+    clicked = await _click_by_text(page, tool, timeout=3_000)
+    if clicked:
+        print(f"[scraper] Tool '{tool}' selected.")
+    else:
+        print(f"[scraper] Could not find tool option '{tool}'.")
+
+    await asyncio.sleep(0.5)
+
+
 # ---------------------------------------------------------------------------
 # Core flow
 # ---------------------------------------------------------------------------
@@ -55,6 +138,24 @@ async def _ensure_on_gemini(page: Page) -> None:
     if GEMINI_URL not in (page.url or ""):
         await page.goto(GEMINI_URL, wait_until="domcontentloaded")
     await page.wait_for_load_state("domcontentloaded")
+
+
+async def _setup_gemini(page: Page, debug: bool = False) -> None:
+    """Select the configured model and tool before sending a prompt."""
+    # Wait for the page to be fully interactive
+    await asyncio.sleep(1)
+
+    # Read at runtime so CLI overrides (set in main.py) take effect
+    model = config.GEMINI_MODEL
+    tool = config.GEMINI_TOOL
+
+    # Select model
+    if model:
+        await _select_model(page, model, debug=debug)
+
+    # Select tool (e.g. "Create image")
+    if tool:
+        await _select_tool(page, tool, debug=debug)
 
 
 async def _send_prompt(page: Page, prompt: str, debug: bool = False) -> None:
@@ -123,7 +224,7 @@ async def _wait_for_images(page: Page, debug: bool = False) -> list:
                     print(f"[scraper] Response preview: {text[:200]}...")
                     break
 
-        await asyncio.sleep(2)
+        await asyncio.sleep(3)
 
     if not images:
         elapsed = int(time.time() - start)
@@ -229,6 +330,11 @@ async def generate_and_download(
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             await _ensure_on_gemini(page)
+
+            # Select model & tool before first prompt
+            if attempt == 1:
+                await _setup_gemini(page, debug=debug)
+
             await _send_prompt(page, prompt, debug=debug)
             images = await _wait_for_images(page, debug=debug)
 

@@ -6,6 +6,8 @@ Usage:
     python main.py --login                          # force re-login
     python main.py --headless "a cat on a rocket"   # run headless (needs valid session)
     python main.py --debug "test prompt"            # pause at key steps for inspection
+    python main.py --model Pro "a dragon"           # use a specific model
+    python main.py --no-tool "just chat text"       # skip auto-selecting Create image
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ import argparse
 import asyncio
 import sys
 
-from config import OUTPUT_DIR
+from config import GEMINI_MODEL, GEMINI_TOOL, OUTPUT_DIR
 
 
 def parse_args() -> argparse.Namespace:
@@ -43,6 +45,22 @@ def parse_args() -> argparse.Namespace:
         help=f"Directory to save downloaded images (default: {OUTPUT_DIR}).",
     )
     parser.add_argument(
+        "--model",
+        default=GEMINI_MODEL,
+        choices=["Fast", "Thinking", "Pro"],
+        help=f"Gemini model to use (default: {GEMINI_MODEL}, set in settings.json).",
+    )
+    parser.add_argument(
+        "--tool",
+        default=GEMINI_TOOL,
+        help=f"Gemini tool to activate (default: '{GEMINI_TOOL}', set in settings.json).",
+    )
+    parser.add_argument(
+        "--no-tool",
+        action="store_true",
+        help="Skip auto-selecting a tool (e.g. for text-only prompts).",
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         help="Pause at key steps for manual DOM inspection.",
@@ -52,11 +70,16 @@ def parse_args() -> argparse.Namespace:
 
 async def run(args: argparse.Namespace) -> None:
     # Late imports so --help is fast
+    import config
     from playwright.async_api import async_playwright
 
     from auth import get_authenticated_context
     from scraper import generate_and_download
     from utils import ensure_dirs
+
+    # Apply CLI overrides to the global config so scraper picks them up
+    config.GEMINI_MODEL = args.model
+    config.GEMINI_TOOL = "" if args.no_tool else args.tool
 
     ensure_dirs(args.output_dir)
 
@@ -69,7 +92,8 @@ async def run(args: argparse.Namespace) -> None:
 
         try:
             if args.prompt:
-                print(f"\n[main] Prompt: {args.prompt}\n")
+                print(f"\n[main] Prompt: {args.prompt}")
+                print(f"[main] Model: {args.model} | Tool: {args.tool if not args.no_tool else '(none)'}\n")
                 saved = await generate_and_download(
                     page,
                     args.prompt,

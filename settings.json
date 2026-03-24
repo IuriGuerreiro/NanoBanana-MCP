@@ -1,0 +1,8 @@
+{
+    "model": "Fast",
+    "tool": "Create image",
+    "image_gen_timeout_seconds": 120,
+    "output_dir": "output",
+    "headless": false,
+    "debug": false
+}

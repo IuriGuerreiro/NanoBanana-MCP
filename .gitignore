@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Session & browser profile (contains cookies, credentials, cache)
+session/
+
+# Generated output
+output/
+
+# IDE
+.vscode/
+.idea/
