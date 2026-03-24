@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nanobanana"
+version = "0.1.0"
+description = "Gemini image scraper with CLI and MCP server surfaces."
+requires-python = ">=3.11"
+dependencies = [
+  "playwright>=1.40",
+  "mcp[cli]>=1.0.0",
+]
+
+[project.scripts]
+nanobanana = "nanobanana.cli:main"
+
+[tool.setuptools]
+packages = ["nanobanana"]
